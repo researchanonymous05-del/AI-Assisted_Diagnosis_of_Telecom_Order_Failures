@@ -2,6 +2,8 @@
 
 Anonymized for review. This repository holds the design, generator, runner, figure script, per-case results and environment record for the measured experiment reported in the paper (see "Data and Code Availability").
 
+`Supplementary_Material.pdf` is the supplementary document for the paper: full design, tuning grid, all results with CIs, per-round tests, breakdowns, a worked case and the figures, all generated from the data files below.
+
 ## Contents
 
 | Path | What it is |
