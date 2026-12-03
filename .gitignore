@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+.DS_Store
+experiments/tod_measured_v2/figures/

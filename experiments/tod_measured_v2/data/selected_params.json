@@ -1,0 +1,13 @@
+{
+ "selected": {
+  "lambda": 0.5,
+  "gamma_off": 0.6,
+  "beta_t": 1.0
+ },
+ "dev_joint_acc": 0.6455399061032864,
+ "dev_seeds": [
+  11,
+  12,
+  13
+ ]
+}

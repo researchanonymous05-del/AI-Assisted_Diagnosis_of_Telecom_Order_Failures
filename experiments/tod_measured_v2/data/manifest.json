@@ -1,0 +1,11 @@
+{
+ "design_sha256": "05f731a1a7ed607e880aee24d9c9917e97969c90fb4d52f1a35c0feaae419fa9",
+ "generator_sha256": "7987c7c13d628925dc5874bf3497527545921a1ad331f2063f0588f55a36f205",
+ "runner_sha256": "e8636293d4e32c36c47182c16f262f658b80b132ec6de04ba624a489f8761028",
+ "selected_params": {
+  "lambda": 0.5,
+  "gamma_off": 0.6,
+  "beta_t": 1.0
+ },
+ "frozen_at": "2026-11-24T12:22:23-0500"
+}

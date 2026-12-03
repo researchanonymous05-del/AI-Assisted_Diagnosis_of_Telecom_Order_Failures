@@ -1,0 +1,209 @@
+{
+  "title": "Telecom order diagnosis: measured hybrid + dependency-aware retrieval (paper v2)",
+  "version": "2.0.0",
+  "status": "frozen_before_test_execution",
+  "principle": "Every reported number is the output of running the arms on generated cases and scoring against generator ground truth. No correctness flag, time or coverage value is assigned. Tunable parameters are selected on dev seeds only; test seeds are run once.",
+
+  "seeds": {
+    "dev": [11, 12, 13],
+    "test": [101, 202, 303, 404, 505],
+    "history_offset": 1000000,
+    "bootstrap": 7
+  },
+
+  "cases_per_round": {
+    "inventory_mismatch": 40,
+    "provisioning_rejection": 37,
+    "dependency_timeout": 35,
+    "identity_validation": 30
+  },
+  "history_per_category": 300,
+  "segments": ["fiber", "mobile", "enterprise"],
+  "segment_assignment": "rotate by case index (i mod 3)",
+  "streams": ["log", "trace", "ticket", "depmap"],
+  "teams": ["ops", "bss", "net"],
+
+  "stages": ["order_capture", "eligibility_check", "identity_validation", "inventory_reservation",
+             "service_design", "provisioning", "activation", "customer_notification"],
+
+  "segment_components": {
+    "SEG_INVENTORY": {"fiber": "port_inventory", "mobile": "number_pool", "enterprise": "circuit_inventory"},
+    "SEG_NE": {"fiber": "olt_controller", "mobile": "hlr_hss", "enterprise": "sdwan_controller"}
+  },
+
+  "dependencies": {
+    "comment": "dependent -> list of direct dependencies. Stages also depend on the previous stage and on message_bus. order_orchestrator depends on every stage and message_bus.",
+    "order_capture": ["product_catalog"],
+    "eligibility_check": ["credit_bureau_adapter"],
+    "identity_validation": ["kyc_gateway", "credit_bureau_adapter"],
+    "inventory_reservation": ["inventory_db", "SEG_INVENTORY"],
+    "service_design": ["product_catalog"],
+    "provisioning": ["SEG_NE"],
+    "activation": ["activation_engine", "policy_server"],
+    "customer_notification": ["notification_gateway"]
+  },
+
+  "categories": {
+    "inventory_mismatch": {
+      "origins": {
+        "inventory_db": {"first_stage": "inventory_reservation", "concepts": ["ALLOC_CONFLICT", "STALE_RECORD"]},
+        "SEG_INVENTORY": {"first_stage": "inventory_reservation", "concepts": ["ALLOC_CONFLICT", "STALE_RECORD"]}
+      },
+      "code": "INV-409",
+      "symptom_concepts": ["RES_UNAVAILABLE", "CONFIG_FAIL", "GENERIC_FAIL"],
+      "fix": {"ops": "released the duplicate reservation", "bss": "reconciled inventory state with network", "net": "freed and reassigned the resource"}
+    },
+    "provisioning_rejection": {
+      "origins": {
+        "SEG_NE": {"first_stage": "provisioning", "concepts": ["NE_REJECT"]},
+        "product_catalog": {"first_stage": "service_design", "concepts": ["SPEC_INVALID"]}
+      },
+      "code": "PRV-422",
+      "symptom_concepts": ["CONFIG_FAIL", "RES_UNAVAILABLE", "GENERIC_FAIL"],
+      "fix": {"ops": "corrected the configuration and resubmitted", "bss": "fixed the specification attributes", "net": "aligned the element profile and retried"}
+    },
+    "dependency_timeout": {
+      "origins": {
+        "message_bus": {"first_stage": "ANY_FROM:inventory_reservation", "concepts": ["QUEUE_BACKLOG", "TIMEOUT"]},
+        "policy_server": {"first_stage": "activation", "concepts": ["TIMEOUT"]},
+        "activation_engine": {"first_stage": "activation", "concepts": ["TIMEOUT"]},
+        "credit_bureau_adapter": {"first_stage": "eligibility_check", "concepts": ["TIMEOUT"]}
+      },
+      "code": "TMO-504",
+      "symptom_concepts": ["TIMEOUT", "NO_CALLBACK", "GENERIC_FAIL"],
+      "fix": {"ops": "restarted the stuck consumer", "bss": "drained the backlog and replayed events", "net": "restored the dependency and retried the task"}
+    },
+    "identity_validation": {
+      "origins": {
+        "kyc_gateway": {"first_stage": "identity_validation", "concepts": ["ID_FAIL"]},
+        "credit_bureau_adapter": {"first_stage": "identity_validation", "concepts": ["ID_FAIL"]}
+      },
+      "code": "IDV-403",
+      "symptom_concepts": ["ID_HOLD", "NO_CALLBACK", "GENERIC_FAIL"],
+      "fix": {"ops": "requested new customer documents", "bss": "re-ran verification with corrected data", "net": "cleared the subscriber after manual review"}
+    }
+  },
+
+  "concepts": {
+    "ALLOC_CONFLICT": {"ops": "double booking detected", "bss": "assignment collision on reserved resource", "net": "resource already allocated to another service"},
+    "STALE_RECORD": {"ops": "inventory record out of sync", "bss": "reservation state mismatch", "net": "resource status inconsistent with network"},
+    "RES_UNAVAILABLE": {"ops": "resource not available", "bss": "no assignable resource", "net": "allocation failed"},
+    "NE_REJECT": {"ops": "request rejected by element", "bss": "NACK returned for configuration", "net": "element refused configuration"},
+    "SPEC_INVALID": {"ops": "invalid product spec", "bss": "specification attribute missing", "net": "service template parameters invalid"},
+    "CONFIG_FAIL": {"ops": "configuration failed", "bss": "fulfilment task error", "net": "turn-up aborted"},
+    "TIMEOUT": {"ops": "timed out", "bss": "exceeded wait threshold", "net": "no response within SLA window"},
+    "NO_CALLBACK": {"ops": "no callback received", "bss": "pending acknowledgement never arrived", "net": "awaiting completion event"},
+    "QUEUE_BACKLOG": {"ops": "queue backlog growing", "bss": "consumer lag above limit", "net": "event delivery delayed"},
+    "ID_FAIL": {"ops": "ID check failed", "bss": "KYC verification declined", "net": "document proofing mismatch"},
+    "ID_HOLD": {"ops": "order on hold pending verification", "bss": "customer validation incomplete", "net": "subscriber not cleared"},
+    "GENERIC_FAIL": {"ops": "order fallout", "bss": "order failed with internal error", "net": "fulfilment interrupted"},
+    "BENIGN_RETRY": {"ops": "retrying task", "bss": "compensation step started", "net": "rollback in progress"}
+  },
+
+  "aliases": {
+    "order_capture": {"ops": "order entry", "bss": "CRM order capture", "net": "sales order intake"},
+    "eligibility_check": {"ops": "eligibility step", "bss": "qualification service", "net": "serviceability check"},
+    "identity_validation": {"ops": "ID check step", "bss": "customer identity validation", "net": "subscriber verification"},
+    "inventory_reservation": {"ops": "reservation step", "bss": "resource reservation service", "net": "resource allocation"},
+    "service_design": {"ops": "design step", "bss": "service design engine", "net": "service decomposition"},
+    "provisioning": {"ops": "provisioning step", "bss": "provisioning adapter", "net": "network provisioning"},
+    "activation": {"ops": "activation step", "bss": "activation workflow", "net": "service turn-up"},
+    "customer_notification": {"ops": "customer notice", "bss": "notification service", "net": "customer messaging"},
+    "order_orchestrator": {"ops": "order orchestrator", "bss": "OM orchestration engine", "net": "fulfilment controller"},
+    "kyc_gateway": {"ops": "KYC gateway", "bss": "identity verification provider", "net": "ID proofing service"},
+    "credit_bureau_adapter": {"ops": "credit check adapter", "bss": "credit bureau connector", "net": "risk scoring gateway"},
+    "product_catalog": {"ops": "catalog", "bss": "product catalog service", "net": "offer specification store"},
+    "inventory_db": {"ops": "inventory DB", "bss": "resource inventory", "net": "RI store"},
+    "number_pool": {"ops": "number pool", "bss": "MSISDN inventory", "net": "numbering resource pool"},
+    "port_inventory": {"ops": "port inventory", "bss": "fiber port registry", "net": "PON port database"},
+    "circuit_inventory": {"ops": "circuit inventory", "bss": "circuit registry", "net": "access circuit database"},
+    "hlr_hss": {"ops": "HLR", "bss": "subscriber register", "net": "HSS"},
+    "olt_controller": {"ops": "OLT controller", "bss": "fiber access manager", "net": "PON element manager"},
+    "sdwan_controller": {"ops": "SD-WAN controller", "bss": "enterprise network manager", "net": "overlay orchestrator"},
+    "activation_engine": {"ops": "activation engine", "bss": "network activation platform", "net": "service activator"},
+    "policy_server": {"ops": "policy server", "bss": "policy control function", "net": "PCRF"},
+    "message_bus": {"ops": "message bus", "bss": "integration broker", "net": "event backbone"},
+    "notification_gateway": {"ops": "SMS gateway", "bss": "notification gateway", "net": "messaging relay"}
+  },
+
+  "generic_symptom_codes": ["ORD-500", "ACT-FAIL", "WF-ERR"],
+
+  "case_process": {
+    "symptom_hops": {"0": 0.30, "1": 0.30, "2": 0.25, "orchestrator": 0.15},
+    "symptom_hops_note": "hops counted along the stage chain from the origin's first affected stage; capped at customer_notification",
+    "p_origin_visible": 0.65,
+    "p_origin_code": 0.70,
+    "p_symptom_generic_code": 0.60,
+    "propagation_events_max": 2,
+    "noise_events": {"min": 2, "max": 4},
+    "noise_types": {
+      "off_segment": 0.30,
+      "downstream_after_symptom": 0.30,
+      "upstream_decoy_before_symptom": 0.25,
+      "unrelated": 0.15
+    },
+    "noise_note": "upstream_decoy events sit on the order path before the symptom and use another category's origin concept, so structural checks cannot remove them",
+    "p_decoy_code": 0.30,
+    "p_stale_graph": 0.10,
+    "stale_graph_rule": "the reranker's graph omits the edge from the origin's first affected stage to the origin component",
+    "time_model": "integer seconds; origin < propagation < symptom; noise times drawn per noise type"
+  },
+
+  "history_process": {
+    "label": "(origin_component, category); origin is the concrete segment component",
+    "origin_choice": "uniform within category; segment uniform",
+    "text": "Incident summary: reported symptom, timeline of propagation events, root-cause statement and fix, each event phrased in an independently drawn team vocabulary",
+    "p_root_code": 0.80,
+    "p_noise_line": 0.30
+  },
+
+  "query": "concatenation of all case evidence events, time-ordered (symptom included). Ground-truth fields never enter text.",
+
+  "arms": {
+    "KW": "Okapi BM25 (k1=1.2, b=0.75) over history text, in-process; doc score 1/(60+rank)",
+    "SEM": "all-MiniLM-L6-v2 (sentence-transformers, normalized, 384-d) vectors stored in Typesense 30.2; nearest-neighbour vector_query; doc score 1/(60+rank)",
+    "HYB": "ISP weighted RRF (backend/src/isp/services/infra/typesense_client.py search_with_vec): 0.7/(60+r_KW) + 0.3/(60+r_SEM) over the union of top-50 from each channel",
+    "DEP": "HYB top-20 docs -> component scores -> Eq.2 propagation over the case dependency graph seeded 0.5 retrieval + 0.5 symptom -> path factor (gamma_off if not on segment or not upstream-or-equal of symptom) -> temporal factor (1+beta_t if pre-symptom evidence at component; 0.5 if only post-symptom evidence)",
+    "GRAPH": "DEP with retrieval seed removed (symptom seed only); category = history prior for the predicted origin",
+    "TS_LEX": "supplementary: Typesense text match (ISP lexical path) with the symptom event text only as query; doc score 1/(60+rank)"
+  },
+  "ablations": {
+    "DEP_noT": "DEP with beta_t=0 and no late penalty",
+    "DEP_noProp": "DEP with lambda=0",
+    "DEP_oracle": "DEP with the true (non-stale) graph"
+  },
+
+  "prediction": {
+    "retrieval_arms": "top-10 docs by arm score; label score = sum of doc scores per (origin, category); predict argmax",
+    "dep_arms": "predicted origin = argmax final component score over origin-eligible components; category = argmax retrieved label score for that origin, else history prior"
+  },
+
+  "eq2": {
+    "form": "R_i(t+1) = (1-lambda) S_i + lambda * sum_{j in dependents(i)} w_ji R_j(t) / sum_{k in dependencies(j)} w_jk",
+    "weights": "w_ji = 1 + e_i, e_i = 1 if the case shows any event at component i before the symptom",
+    "iterations": 30
+  },
+
+  "tuning": {
+    "on": "dev seeds only, joint (origin+category) accuracy, ties -> smallest lambda, then largest gamma_off, then smallest beta_t",
+    "grid": {"lambda": [0.5, 0.7, 0.85], "gamma_off": [0.1, 0.3, 0.6], "beta_t": [0.0, 0.5, 1.0]},
+    "fixed": {"gamma_late": 0.5, "seed_mix": 0.5, "dep_candidates": 20, "k_predict": 10, "rrf_k": 60, "rrf_weights": [0.7, 0.3]},
+    "not_tuned": "KW, SEM and HYB use ISP's production constants unchanged"
+  },
+
+  "metrics": {
+    "category_accuracy": "predicted category == true category",
+    "origin_accuracy": "predicted origin component == true origin",
+    "joint_accuracy": "both correct",
+    "mrr_origin": "reciprocal rank of the true origin in the arm's ranked component list",
+    "coverage_at_10": "at least one of the arm's top-10 docs carries the true origin label",
+    "records_to_first_support": "1-based rank of the first doc with the true origin label in the arm's ordering (cap 51); replaces modeled review minutes",
+    "breakdowns": ["category", "symptom_hops", "origin_visible", "stale_graph"]
+  },
+  "statistics": {
+    "ci": "case-level bootstrap, 2000 resamples, 95% percentile, pooled over the 5 test rounds",
+    "tests": "exact McNemar on joint correctness: DEP vs HYB, HYB vs KW, DEP vs KW, DEP vs GRAPH; Holm correction",
+    "report_round_1": "per-round tables also reported; Round 1 (seed 101) corresponds to the 142-case table"
+  },
+  "not_measured": "analyst review time in minutes (needs a user study); not reported"
+}

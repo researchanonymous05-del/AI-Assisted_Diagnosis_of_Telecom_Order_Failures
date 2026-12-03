@@ -1,0 +1,8 @@
+{
+ "typesense_image": "typesense/typesense:30.2",
+ "typesense_version": "30.2",
+ "python": "3.12.2",
+ "numpy": "1.26.4",
+ "sentence_transformers": "2.7.0",
+ "embedding_model": "sentence-transformers/all-MiniLM-L6-v2"
+}
